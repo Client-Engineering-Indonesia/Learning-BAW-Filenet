@@ -1,0 +1,1081 @@
+{
+	"info": {
+		"name": "BAW Loan Application - Direct API Workflow",
+		"description": "Postman collection untuk menjalankan seluruh proses peminjaman langsung ke IBM BAW API.\n\nWorkflow:\n1. Dapatkan BPD ID & Process App ID\n2. Nasabah submit aplikasi pinjaman (cpuser)\n3. Nasabah cek status aplikasi\n4. Analyst melihat daftar task\n5. Analyst melihat detail task\n6. Analyst update data & finish task\n7. Manager melihat daftar task\n8. Manager melihat detail task\n9. Manager update data & finish task\n10. Nasabah cek status akhir\n\nCredentials:\n- cpadmin / SGIKx-HfDuB-TkIAM-Nhlcr (admin)\n- cpuser / SGIKx-HfDuB-TkIAM-Nhlcr (nasabah/applicant)\n- cpuser1 / SGIKx-HfDuB-TkIAM-Nhlcr (analyst)\n- cpuser2 / SGIKx-HfDuB-TkIAM-Nhlcr (manager)",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"auth": {
+		"type": "basic",
+		"basic": [
+			{
+				"key": "username",
+				"value": "cpadmin",
+				"type": "string"
+			},
+			{
+				"key": "password",
+				"value": "SGIKx-HfDuB-TkIAM-Nhlcr",
+				"type": "string"
+			}
+		]
+	},
+	"variable": [
+		{
+			"key": "baw_base_url",
+			"value": "https://cpd-cp4ba.apps.69724eb2f01305790f08a7fa.am1.techzone.ibm.com/bas/rest/bpm/wle/v1"
+		},
+		{
+			"key": "bpd_id",
+			"value": "25.2e2e7ef6-aef1-4acb-af93-bd067dd4b661"
+		},
+		{
+			"key": "process_app_id",
+			"value": "2066.f21bc8ef-47a2-47af-8b85-f741feeb4b9d"
+		},
+		{
+			"key": "password",
+			"value": "SGIKx-HfDuB-TkIAM-Nhlcr"
+		},
+		{
+			"key": "piid",
+			"value": "",
+			"description": "Process Instance ID - otomatis terisi setelah submit application"
+		},
+		{
+			"key": "analyst_task_id",
+			"value": "",
+			"description": "Task ID Analyst - otomatis terisi dari Get Analyst Tasks"
+		},
+		{
+			"key": "manager_task_id",
+			"value": "",
+			"description": "Task ID Manager - otomatis terisi dari Get Manager Tasks"
+		}
+	],
+	"item": [
+		{
+			"name": "0. Setup - Dapatkan BPD ID & Process App ID",
+			"item": [
+				{
+					"name": "0.1 Get Exposed Processes (cpadmin)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    let res = pm.response.json();",
+									"    let items = res.data.exposedItemsList || [];",
+									"    ",
+									"    console.log('=== EXPOSED PROCESSES ===');",
+									"    items.forEach(function(item, idx) {",
+									"        console.log(idx + '. ' + item.display + ' | Acronym: ' + item.processAppAcronym + ' | Branch: ' + item.branchName + ' | BPD ID: ' + item.itemID + ' | ProcessApp ID: ' + item.processAppID);",
+									"    });",
+									"    ",
+									"    // Cari 'Loans Credit' (LC) di branch Main",
+									"    var target = items.find(function(i) {",
+									"        return i.processAppAcronym === 'LC' && i.branchName === 'Main';",
+									"    });",
+									"    ",
+									"    if (target) {",
+									"        pm.collectionVariables.set('bpd_id', target.itemID);",
+									"        pm.collectionVariables.set('process_app_id', target.processAppID);",
+									"        console.log('');",
+									"        console.log('>>> FOUND: ' + target.display + ' (' + target.processAppName + ')');",
+									"        console.log('>>> BPD ID: ' + target.itemID);",
+									"        console.log('>>> Process App ID: ' + target.processAppID);",
+									"    } else {",
+									"        console.log('>>> WARNING: Loans Credit (LC) not found. Set bpd_id and process_app_id manually.');",
+									"    }",
+									"    ",
+									"    pm.test('Exposed processes retrieved', function() {",
+									"        pm.expect(pm.response.code).to.eql(200);",
+									"    });",
+									"    pm.test('Loans Credit process found', function() {",
+									"        pm.expect(target).to.not.be.undefined;",
+									"        pm.expect(target.itemID).to.eql('25.2e2e7ef6-aef1-4acb-af93-bd067dd4b661');",
+									"        pm.expect(target.processAppID).to.eql('2066.f21bc8ef-47a2-47af-8b85-f741feeb4b9d');",
+									"    });",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "username",
+									"value": "cpadmin",
+									"type": "string"
+								},
+								{
+									"key": "password",
+									"value": "{{password}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baw_base_url}}/exposed/process",
+							"host": ["{{baw_base_url}}"],
+							"path": ["exposed", "process"]
+						},
+						"description": "Mengambil daftar exposed process dari BAW.\nDari sini kita dapatkan:\n- BPD ID (itemID)\n- Process App ID (processAppID)\n\nNilai ini sudah terisi dari .env.local, tapi endpoint ini berguna untuk verifikasi."
+					}
+				}
+			],
+			"description": "Langkah setup awal untuk mendapatkan BPD ID dan Process App ID yang diperlukan untuk memulai proses."
+		},
+		{
+			"name": "1. Nasabah - Submit Aplikasi Pinjaman",
+			"item": [
+				{
+					"name": "1.1 Start Process - Submit Loan Application (cpuser)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    let res = pm.response.json();",
+									"    let piid = res.data?.piid || '';",
+									"    ",
+									"    if (piid) {",
+									"        pm.collectionVariables.set('piid', piid);",
+									"        console.log('>>> Process Instance ID (piid): ' + piid);",
+									"        console.log('>>> Simpan ini untuk cek status nanti');",
+									"    }",
+									"    ",
+									"    pm.test('Application submitted successfully', function() {",
+									"        pm.expect(pm.response.code).to.eql(200);",
+									"        pm.expect(piid).to.not.be.empty;",
+									"    });",
+									"} else {",
+									"    console.log('Error: ' + pm.response.text());",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "username",
+									"value": "cpuser",
+									"type": "string"
+								},
+								{
+									"key": "password",
+									"value": "{{password}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/x-www-form-urlencoded"
+							},
+							{
+								"key": "BPMCSRFToken",
+								"value": "null"
+							}
+						],
+						"body": {
+							"mode": "urlencoded",
+							"urlencoded": [
+								{
+									"key": "bpdId",
+									"value": "{{bpd_id}}",
+									"type": "text"
+								},
+								{
+									"key": "processAppId",
+									"value": "{{process_app_id}}",
+									"type": "text"
+								},
+								{
+									"key": "params",
+									"value": "{\"currentApplication\":{\"applicantName\":\"Budi Santoso\",\"applicantIdNumber\":\"3201234567890001\",\"monthlyIncome\":15000000,\"requestedAmount\":50000000,\"loanTenureMonth\":24},\"submissionChannel\":\"API\",\"inputDocuments\":[]}",
+									"type": "text"
+								}
+							]
+						},
+						"url": {
+							"raw": "{{baw_base_url}}/process?action=start",
+							"host": ["{{baw_base_url}}"],
+							"path": ["process"],
+							"query": [
+								{
+									"key": "action",
+									"value": "start"
+								}
+							]
+						},
+						"description": "Nasabah mengajukan pinjaman baru.\n\nData yang dikirim:\n- applicantName: Nama pemohon\n- applicantIdNumber: Nomor KTP\n- monthlyIncome: Penghasilan bulanan\n- requestedAmount: Jumlah pinjaman yang diminta\n- loanTenureMonth: Tenor pinjaman (bulan)\n- submissionChannel: API (dari Postman)\n- inputDocuments: Kosong (tanpa upload dokumen)\n\nAuth: cpuser (nasabah)\n\nResponse akan mengembalikan piid (Process Instance ID) yang disimpan otomatis."
+					}
+				}
+			],
+			"description": "Nasabah (cpuser) mengajukan aplikasi pinjaman baru ke sistem BAW."
+		},
+		{
+			"name": "2. Nasabah - Cek Status Aplikasi",
+			"item": [
+				{
+					"name": "2.1 Check Application Status (cpuser)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    let res = pm.response.json();",
+									"    let data = res.data || {};",
+									"    let state = data.state || 'UNKNOWN';",
+									"    let variables = data.variables || {};",
+									"    let appStatus = variables.currentApplication?.applicationStatus || 'N/A';",
+									"    let tasks = data.tasks || [];",
+									"    let activeTasks = tasks.filter(function(t) { return t.status === 'Received' || t.status === 'New'; });",
+									"    ",
+									"    console.log('=== APPLICATION STATUS ===');",
+									"    console.log('Process State: ' + state);",
+									"    console.log('Application Status: ' + appStatus);",
+									"    console.log('Active Tasks: ' + activeTasks.length);",
+									"    activeTasks.forEach(function(t) {",
+									"        console.log('  - ' + t.displayName + ' (' + t.status + ') assigned to: ' + (t.owner || 'N/A'));",
+									"    });",
+									"    ",
+									"    pm.test('Status retrieved', function() {",
+									"        pm.expect(pm.response.code).to.eql(200);",
+									"    });",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "username",
+									"value": "cpuser",
+									"type": "string"
+								},
+								{
+									"key": "password",
+									"value": "{{password}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baw_base_url}}/process/{{piid}}?parts=all",
+							"host": ["{{baw_base_url}}"],
+							"path": ["process", "{{piid}}"],
+							"query": [
+								{
+									"key": "parts",
+									"value": "all"
+								}
+							]
+						},
+						"description": "Nasabah mengecek status aplikasi pinjaman menggunakan piid (Process Instance ID) yang didapat dari langkah 1.\n\nResponse menunjukkan:\n- state: STATE_RUNNING / STATE_FINISHED\n- applicationStatus: menunjukkan di tahap mana aplikasi saat ini\n- tasks: daftar task aktif (siapa yang sedang handle)"
+					}
+				}
+			],
+			"description": "Nasabah cek status aplikasi pinjaman yang sudah disubmit."
+		},
+		{
+			"name": "3. Analyst - Review Aplikasi",
+			"item": [
+				{
+					"name": "3.1 Get Analyst Task List (cpuser1)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    let res = pm.response.json();",
+									"    let tasks = res.data?.data || res.data || [];",
+									"    ",
+									"    // Filter hanya task dengan status Received",
+									"    let receivedTasks = tasks.filter(function(t) { return t.taskStatus === 'Received'; });",
+									"    ",
+									"    console.log('=== ANALYST TASKS ===');",
+									"    console.log('Total tasks: ' + tasks.length);",
+									"    console.log('Received tasks: ' + receivedTasks.length);",
+									"    ",
+									"    receivedTasks.forEach(function(t, idx) {",
+									"        let appName = (t.data && t.data.currentApplication) ? t.data.currentApplication.applicantName : (t.instanceName || 'N/A');",
+									"        console.log(idx + '. TaskID: ' + (t.taskId || t.tkiid) + ' | Subject: ' + t.taskSubject + ' | Applicant: ' + appName + ' | Due: ' + (t.taskDueDate || 'N/A'));",
+									"    });",
+									"    ",
+									"    // Auto-set first task ID",
+									"    if (receivedTasks.length > 0) {",
+									"        let firstTaskId = receivedTasks[0].taskId || receivedTasks[0].tkiid;",
+									"        pm.collectionVariables.set('analyst_task_id', firstTaskId);",
+									"        console.log('\\n>>> Auto-set analyst_task_id: ' + firstTaskId);",
+									"    } else {",
+									"        console.log('\\n>>> Tidak ada task Received untuk analyst. Tunggu beberapa saat setelah submit application.');",
+									"    }",
+									"    ",
+									"    pm.test('Analyst tasks retrieved', function() {",
+									"        pm.expect(pm.response.code).to.eql(200);",
+									"    });",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "username",
+									"value": "cpuser1",
+									"type": "string"
+								},
+								{
+									"key": "password",
+									"value": "{{password}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"selectedAttributes\": [\n        \"currentApplication\",\n        \"processAppAcronym\"\n    ]\n}"
+						},
+						"url": {
+							"raw": "{{baw_base_url}}/search/query?condition=taskSubject|Verify Application&condition=assignedToUser|cpuser1&organization=byTask",
+							"host": ["{{baw_base_url}}"],
+							"path": ["search", "query"],
+							"query": [
+								{
+									"key": "condition",
+									"value": "taskSubject|Verify Application"
+								},
+								{
+									"key": "condition",
+									"value": "assignedToUser|cpuser1"
+								},
+								{
+									"key": "organization",
+									"value": "byTask"
+								}
+							]
+						},
+						"description": "Analyst (cpuser1) mengambil daftar task 'Verify Application' yang di-assign kepadanya.\n\nMethod: PUT (BAW search/query menggunakan PUT)\nBody: selectedAttributes untuk mendapatkan data currentApplication.\n\nResponse mengembalikan daftar task, yang di-filter hanya status 'Received'.\nTask ID pertama otomatis disimpan ke variable analyst_task_id."
+					}
+				},
+				{
+					"name": "3.2 Get Analyst Task Detail (cpuser1)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    let res = pm.response.json();",
+									"    let taskData = res.data || {};",
+									"    let variables = (taskData.data && taskData.data.variables) ? taskData.data.variables : {};",
+									"    let app = variables.currentApplication || (taskData.data ? taskData.data.currentApplication : {}) || {};",
+									"    ",
+									"    console.log('=== ANALYST TASK DETAIL ===');",
+									"    console.log('Task ID: ' + (res.tkiid || pm.collectionVariables.get('analyst_task_id')));",
+									"    console.log('Task Name: ' + (res.name || res.displayName || 'N/A'));",
+									"    console.log('State: ' + (res.state || 'N/A'));",
+									"    console.log('Priority: ' + (res.priorityName || 'N/A'));",
+									"    console.log('Due Date: ' + (res.dueDate || 'N/A'));",
+									"    console.log('');",
+									"    console.log('--- Application Data ---');",
+									"    console.log('Applicant Name: ' + (app.applicantName || 'N/A'));",
+									"    console.log('ID Number: ' + (app.applicantIdNumber || 'N/A'));",
+									"    console.log('Monthly Income: ' + (app.monthlyIncome || 'N/A'));",
+									"    console.log('Requested Amount: ' + (app.requestedAmount || 'N/A'));",
+									"    console.log('Loan Tenure: ' + (app.loanTenureMonth || 'N/A') + ' months');",
+									"    console.log('Application Status: ' + (app.applicationStatus || 'N/A'));",
+									"    console.log('');",
+									"    console.log('--- Risk Result ---');",
+									"    if (app.riskResult) {",
+									"        console.log('System Decision: ' + (app.riskResult.systemDecision || 'N/A'));",
+									"        console.log('Is Blacklisted: ' + (app.riskResult.isBlacklisted || false));",
+									"        console.log('Debt Service Ratio: ' + (app.riskResult.debtServiceRatio || 'N/A'));",
+									"        console.log('Notes: ' + (app.riskResult.notes || 'N/A'));",
+									"    }",
+									"    console.log('');",
+									"    console.log('--- Documents ---');",
+									"    console.log('KTP: ' + (app.documentKTP ? 'Available (' + (app.documentKTP.fileName || 'N/A') + ')' : 'Not Available'));",
+									"    console.log('Slip Gaji: ' + (app.documentSlipGaji ? 'Available (' + (app.documentSlipGaji.fileName || 'N/A') + ')' : 'Not Available'));",
+									"    ",
+									"    pm.test('Task detail retrieved', function() {",
+									"        pm.expect(pm.response.code).to.eql(200);",
+									"    });",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "username",
+									"value": "cpuser1",
+									"type": "string"
+								},
+								{
+									"key": "password",
+									"value": "{{password}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baw_base_url}}/task/{{analyst_task_id}}?parts=all",
+							"host": ["{{baw_base_url}}"],
+							"path": ["task", "{{analyst_task_id}}"],
+							"query": [
+								{
+									"key": "parts",
+									"value": "all"
+								}
+							]
+						},
+						"description": "Mengambil detail lengkap task analyst termasuk:\n- Informasi applicant (nama, KTP, income, amount, tenure)\n- Risk result (system decision, blacklist status, DSR)\n- Documents (KTP, Slip Gaji)\n- Task metadata (state, priority, due date)\n\nSemua data ini yang digunakan analyst untuk mengambil keputusan."
+					}
+				},
+				{
+					"name": "3.3 Analyst Set Data - Update applicationStatus (cpuser1)",
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"// Ambil task detail dulu untuk mendapatkan data terkini",
+									"const bawUrl = pm.collectionVariables.get('baw_base_url');",
+									"const taskId = pm.collectionVariables.get('analyst_task_id');",
+									"",
+									"pm.sendRequest({",
+									"    url: bawUrl + '/task/' + taskId + '?parts=all',",
+									"    method: 'GET',",
+									"    header: {",
+									"        'Authorization': 'Basic ' + btoa('cpuser1:' + pm.collectionVariables.get('password')),",
+									"        'Content-Type': 'application/json'",
+									"    }",
+									"}, function(err, res) {",
+									"    if (err) {",
+									"        console.log('Pre-request error: ' + err);",
+									"        return;",
+									"    }",
+									"    ",
+									"    let taskData = res.json().data || {};",
+									"    let variables = (taskData.data && taskData.data.variables) ? taskData.data.variables : {};",
+									"    let app = variables.currentApplication || (taskData.data ? taskData.data.currentApplication : {}) || {};",
+									"    ",
+									"    // Simpan current application data untuk digunakan di body",
+									"    pm.collectionVariables.set('_current_app_data', JSON.stringify(app));",
+									"    console.log('Pre-request: Fetched current application data for ' + (app.applicantName || 'N/A'));",
+									"});"
+								]
+							}
+						},
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    console.log('>>> Analyst setData berhasil - applicationStatus diupdate');",
+									"    console.log('Response:', pm.response.text().substring(0, 500));",
+									"    ",
+									"    pm.test('Analyst setData success', function() {",
+									"        pm.expect(pm.response.code).to.eql(200);",
+									"    });",
+									"} else {",
+									"    console.log('Error: ' + pm.response.code + ' - ' + pm.response.text());",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "username",
+									"value": "cpuser1",
+									"type": "string"
+								},
+								{
+									"key": "password",
+									"value": "{{password}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/x-www-form-urlencoded"
+							},
+							{
+								"key": "X-Method-Override",
+								"value": "PUT"
+							}
+						],
+						"body": {
+							"mode": "urlencoded",
+							"urlencoded": [
+								{
+									"key": "action",
+									"value": "setData",
+									"type": "text"
+								},
+								{
+									"key": "params",
+									"value": "{\"currentApplication\":{\"applicantName\":\"Budi Santoso\",\"applicantIdNumber\":\"3201234567890001\",\"monthlyIncome\":15000000,\"requestedAmount\":50000000,\"loanTenureMonth\":24,\"applicationStatus\":\"APPROVED_BY_ANALYST\",\"riskResult\":{\"systemDecision\":\"APPROVED\",\"isBlacklisted\":false,\"debtServiceRatio\":30,\"notes\":\"Analyst review: Applicant meets all criteria. Approved for next stage.\"}}}",
+									"type": "text",
+									"description": "UBAH applicationStatus ke APPROVED_BY_ANALYST atau REJECTED_BY_ANALYST. Ubah notes sesuai keputusan analyst."
+								}
+							]
+						},
+						"url": {
+							"raw": "{{baw_base_url}}/task/{{analyst_task_id}}",
+							"host": ["{{baw_base_url}}"],
+							"path": ["task", "{{analyst_task_id}}"]
+						},
+						"description": "Analyst mengupdate data task sebelum menyelesaikannya.\n\nPENTING - Yang perlu diubah di params:\n- applicationStatus: \n  - \"APPROVED_BY_ANALYST\" (jika approve)\n  - \"REJECTED_BY_ANALYST\" (jika reject)\n- riskResult.systemDecision:\n  - \"APPROVED\" (jika approve)\n  - \"REJECTED\" (jika reject)  \n- riskResult.notes: Catatan analyst\n\nMethod: POST dengan X-Method-Override: PUT\nContent-Type: application/x-www-form-urlencoded\n\nINFO: Pre-request script otomatis mengambil data terkini dari task.\nAnda bisa update field 'params' sesuai data yang didapat dari step 3.2."
+					}
+				},
+				{
+					"name": "3.4 Analyst Complete Task / Finish (cpuser1)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    console.log('>>> Analyst task COMPLETED successfully!');",
+									"    console.log('>>> Task sekarang akan diteruskan ke Manager (Final Approval)');",
+									"    ",
+									"    pm.test('Analyst task completed', function() {",
+									"        pm.expect(pm.response.code).to.eql(200);",
+									"    });",
+									"} else {",
+									"    console.log('Error completing task: ' + pm.response.text());",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "username",
+									"value": "cpuser1",
+									"type": "string"
+								},
+								{
+									"key": "password",
+									"value": "{{password}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{}"
+						},
+						"url": {
+							"raw": "{{baw_base_url}}/task/{{analyst_task_id}}?action=complete&parts=all",
+							"host": ["{{baw_base_url}}"],
+							"path": ["task", "{{analyst_task_id}}"],
+							"query": [
+								{
+									"key": "action",
+									"value": "complete"
+								},
+								{
+									"key": "parts",
+									"value": "all"
+								}
+							]
+						},
+						"description": "Menyelesaikan task analyst setelah data diupdate di step 3.3.\n\nEndpoint: PUT /task/{taskId}?action=complete&parts=all\n\nSetelah ini:\n- Task analyst selesai\n- Workflow otomatis membuat task 'Final Approval' untuk Manager (cpuser2)\n- Nasabah bisa cek status dan akan lihat task pindah ke Manager"
+					}
+				}
+			],
+			"description": "Analyst (cpuser1) mereview aplikasi pinjaman.\n\nFlow:\n1. Lihat daftar task yang di-assign\n2. Lihat detail task (data pemohon, risk analysis, dokumen)\n3. Update data (set applicationStatus dan decision)\n4. Complete/finish task → diteruskan ke Manager"
+		},
+		{
+			"name": "4. Manager - Final Approval",
+			"item": [
+				{
+					"name": "4.1 Get Manager Task List (cpuser2)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    let res = pm.response.json();",
+									"    let tasks = res.data?.data || res.data || [];",
+									"    ",
+									"    let receivedTasks = tasks.filter(function(t) { return t.taskStatus === 'Received'; });",
+									"    ",
+									"    console.log('=== MANAGER TASKS ===');",
+									"    console.log('Total tasks: ' + tasks.length);",
+									"    console.log('Received tasks: ' + receivedTasks.length);",
+									"    ",
+									"    receivedTasks.forEach(function(t, idx) {",
+									"        let appName = (t.data && t.data.currentApplication) ? t.data.currentApplication.applicantName : (t.instanceName || 'N/A');",
+									"        console.log(idx + '. TaskID: ' + (t.taskId || t.tkiid) + ' | Subject: ' + t.taskSubject + ' | Applicant: ' + appName + ' | Status: ' + ((t.data && t.data.currentApplication) ? t.data.currentApplication.applicationStatus : 'N/A'));",
+									"    });",
+									"    ",
+									"    // Auto-set first task ID",
+									"    if (receivedTasks.length > 0) {",
+									"        let firstTaskId = receivedTasks[0].taskId || receivedTasks[0].tkiid;",
+									"        pm.collectionVariables.set('manager_task_id', firstTaskId);",
+									"        console.log('\\n>>> Auto-set manager_task_id: ' + firstTaskId);",
+									"    } else {",
+									"        console.log('\\n>>> Tidak ada task Received untuk manager. Pastikan analyst sudah complete task terlebih dahulu.');",
+									"    }",
+									"    ",
+									"    pm.test('Manager tasks retrieved', function() {",
+									"        pm.expect(pm.response.code).to.eql(200);",
+									"    });",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "username",
+									"value": "cpuser2",
+									"type": "string"
+								},
+								{
+									"key": "password",
+									"value": "{{password}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"selectedAttributes\": [\n        \"currentApplication\",\n        \"processAppAcronym\"\n    ]\n}"
+						},
+						"url": {
+							"raw": "{{baw_base_url}}/search/query?condition=taskSubject|Final Approval&condition=assignedToUser|cpuser2&organization=byTask",
+							"host": ["{{baw_base_url}}"],
+							"path": ["search", "query"],
+							"query": [
+								{
+									"key": "condition",
+									"value": "taskSubject|Final Approval"
+								},
+								{
+									"key": "condition",
+									"value": "assignedToUser|cpuser2"
+								},
+								{
+									"key": "organization",
+									"value": "byTask"
+								}
+							]
+						},
+						"description": "Manager (cpuser2) mengambil daftar task 'Final Approval' yang di-assign kepadanya.\n\nTask ini muncul setelah Analyst menyelesaikan review.\nTask ID pertama otomatis disimpan ke variable manager_task_id."
+					}
+				},
+				{
+					"name": "4.2 Get Manager Task Detail (cpuser2)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    let res = pm.response.json();",
+									"    let taskData = res.data || {};",
+									"    let variables = (taskData.data && taskData.data.variables) ? taskData.data.variables : {};",
+									"    let app = variables.currentApplication || (taskData.data ? taskData.data.currentApplication : {}) || {};",
+									"    ",
+									"    console.log('=== MANAGER TASK DETAIL ===');",
+									"    console.log('Task ID: ' + (res.tkiid || pm.collectionVariables.get('manager_task_id')));",
+									"    console.log('Task Name: ' + (res.name || res.displayName || 'N/A'));",
+									"    console.log('State: ' + (res.state || 'N/A'));",
+									"    console.log('Priority: ' + (res.priorityName || 'N/A'));",
+									"    console.log('');",
+									"    console.log('--- Application Data ---');",
+									"    console.log('Applicant Name: ' + (app.applicantName || 'N/A'));",
+									"    console.log('ID Number: ' + (app.applicantIdNumber || 'N/A'));",
+									"    console.log('Monthly Income: ' + (app.monthlyIncome || 'N/A'));",
+									"    console.log('Requested Amount: ' + (app.requestedAmount || 'N/A'));",
+									"    console.log('Loan Tenure: ' + (app.loanTenureMonth || 'N/A') + ' months');",
+									"    console.log('Application Status: ' + (app.applicationStatus || 'N/A'));",
+									"    console.log('');",
+									"    console.log('--- Analyst Decision (Risk Result) ---');",
+									"    if (app.riskResult) {",
+									"        console.log('System Decision: ' + (app.riskResult.systemDecision || 'N/A'));",
+									"        console.log('Is Blacklisted: ' + (app.riskResult.isBlacklisted || false));",
+									"        console.log('Debt Service Ratio: ' + (app.riskResult.debtServiceRatio || 'N/A'));",
+									"        console.log('Analyst Notes: ' + (app.riskResult.notes || 'N/A'));",
+									"    }",
+									"    ",
+									"    pm.test('Manager task detail retrieved', function() {",
+									"        pm.expect(pm.response.code).to.eql(200);",
+									"    });",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "username",
+									"value": "cpuser2",
+									"type": "string"
+								},
+								{
+									"key": "password",
+									"value": "{{password}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baw_base_url}}/task/{{manager_task_id}}?parts=all",
+							"host": ["{{baw_base_url}}"],
+							"path": ["task", "{{manager_task_id}}"],
+							"query": [
+								{
+									"key": "parts",
+									"value": "all"
+								}
+							]
+						},
+						"description": "Mengambil detail lengkap task manager, termasuk:\n- Data pemohon dari awal\n- Keputusan analyst (applicationStatus: APPROVED_BY_ANALYST / REJECTED_BY_ANALYST)\n- Risk analysis results\n- Catatan analyst\n\nManager menggunakan data ini untuk membuat keputusan final."
+					}
+				},
+				{
+					"name": "4.3 Manager Set Data - Update applicationStatus (cpuser2)",
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"// Ambil task detail dulu untuk mendapatkan data terkini",
+									"const bawUrl = pm.collectionVariables.get('baw_base_url');",
+									"const taskId = pm.collectionVariables.get('manager_task_id');",
+									"",
+									"pm.sendRequest({",
+									"    url: bawUrl + '/task/' + taskId + '?parts=all',",
+									"    method: 'GET',",
+									"    header: {",
+									"        'Authorization': 'Basic ' + btoa('cpuser2:' + pm.collectionVariables.get('password')),",
+									"        'Content-Type': 'application/json'",
+									"    }",
+									"}, function(err, res) {",
+									"    if (err) {",
+									"        console.log('Pre-request error: ' + err);",
+									"        return;",
+									"    }",
+									"    ",
+									"    let taskData = res.json().data || {};",
+									"    let variables = (taskData.data && taskData.data.variables) ? taskData.data.variables : {};",
+									"    let app = variables.currentApplication || (taskData.data ? taskData.data.currentApplication : {}) || {};",
+									"    ",
+									"    pm.collectionVariables.set('_current_app_data_mgr', JSON.stringify(app));",
+									"    console.log('Pre-request: Fetched current application data for ' + (app.applicantName || 'N/A'));",
+									"    console.log('Current applicationStatus: ' + (app.applicationStatus || 'N/A'));",
+									"});"
+								]
+							}
+						},
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    console.log('>>> Manager setData berhasil - applicationStatus diupdate');",
+									"    console.log('Response:', pm.response.text().substring(0, 500));",
+									"    ",
+									"    pm.test('Manager setData success', function() {",
+									"        pm.expect(pm.response.code).to.eql(200);",
+									"    });",
+									"} else {",
+									"    console.log('Error: ' + pm.response.code + ' - ' + pm.response.text());",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "username",
+									"value": "cpuser2",
+									"type": "string"
+								},
+								{
+									"key": "password",
+									"value": "{{password}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/x-www-form-urlencoded"
+							},
+							{
+								"key": "X-Method-Override",
+								"value": "PUT"
+							}
+						],
+						"body": {
+							"mode": "urlencoded",
+							"urlencoded": [
+								{
+									"key": "action",
+									"value": "setData",
+									"type": "text"
+								},
+								{
+									"key": "params",
+									"value": "{\"currentApplication\":{\"applicantName\":\"Budi Santoso\",\"applicantIdNumber\":\"3201234567890001\",\"monthlyIncome\":15000000,\"requestedAmount\":50000000,\"loanTenureMonth\":24,\"applicationStatus\":\"APPROVED_BY_MANAGER\",\"riskResult\":{\"systemDecision\":\"APPROVED\",\"isBlacklisted\":false,\"debtServiceRatio\":30,\"notes\":\"Manager final approval: Loan approved. All criteria met.\"}}}",
+									"type": "text",
+									"description": "UBAH applicationStatus ke APPROVED_BY_MANAGER atau REJECTED_BY_MANAGER. Ubah notes sesuai keputusan manager."
+								}
+							]
+						},
+						"url": {
+							"raw": "{{baw_base_url}}/task/{{manager_task_id}}",
+							"host": ["{{baw_base_url}}"],
+							"path": ["task", "{{manager_task_id}}"]
+						},
+						"description": "Manager mengupdate data task untuk final decision.\n\nPENTING - Yang perlu diubah di params:\n- applicationStatus: \n  - \"APPROVED_BY_MANAGER\" (jika approve)\n  - \"REJECTED_BY_MANAGER\" (jika reject)\n- riskResult.systemDecision:\n  - \"APPROVED\" (jika approve)\n  - \"REJECTED\" (jika reject)\n- riskResult.notes: Catatan manager\n\nMethod: POST dengan X-Method-Override: PUT\nContent-Type: application/x-www-form-urlencoded\n\nPastikan data applicant (nama, income, dll) sesuai dengan data dari step 4.2."
+					}
+				},
+				{
+					"name": "4.4 Manager Complete Task / Finish (cpuser2)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    console.log('>>> Manager task COMPLETED successfully!');",
+									"    console.log('>>> Workflow SELESAI - Aplikasi pinjaman sudah diproses');",
+									"    console.log('>>> Cek status akhir di step 5.1');",
+									"    ",
+									"    pm.test('Manager task completed', function() {",
+									"        pm.expect(pm.response.code).to.eql(200);",
+									"    });",
+									"} else {",
+									"    console.log('Error completing task: ' + pm.response.text());",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "username",
+									"value": "cpuser2",
+									"type": "string"
+								},
+								{
+									"key": "password",
+									"value": "{{password}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{}"
+						},
+						"url": {
+							"raw": "{{baw_base_url}}/task/{{manager_task_id}}?action=complete&parts=all",
+							"host": ["{{baw_base_url}}"],
+							"path": ["task", "{{manager_task_id}}"],
+							"query": [
+								{
+									"key": "action",
+									"value": "complete"
+								},
+								{
+									"key": "parts",
+									"value": "all"
+								}
+							]
+						},
+						"description": "Menyelesaikan task manager setelah data diupdate di step 4.3.\n\nEndpoint: PUT /task/{taskId}?action=complete&parts=all\n\nSetelah ini:\n- Task manager selesai\n- Workflow process selesai (STATE_FINISHED)\n- Nasabah bisa cek status akhir"
+					}
+				}
+			],
+			"description": "Manager (cpuser2) melakukan final approval.\n\nFlow:\n1. Lihat daftar task Final Approval\n2. Lihat detail task (termasuk keputusan analyst)\n3. Update data (set applicationStatus final)\n4. Complete/finish task → workflow selesai"
+		},
+		{
+			"name": "5. Nasabah - Cek Status Akhir",
+			"item": [
+				{
+					"name": "5.1 Check Final Application Status (cpuser)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    let res = pm.response.json();",
+									"    let data = res.data || {};",
+									"    let state = data.state || 'UNKNOWN';",
+									"    let variables = data.variables || {};",
+									"    let app = variables.currentApplication || {};",
+									"    let appStatus = app.applicationStatus || 'N/A';",
+									"    ",
+									"    console.log('=== FINAL APPLICATION STATUS ===');",
+									"    console.log('Process State: ' + state);",
+									"    console.log('Application Status: ' + appStatus);",
+									"    console.log('');",
+									"    ",
+									"    // Friendly status mapping",
+									"    let friendlyStatus = 'Unknown';",
+									"    if (appStatus === 'APPROVED_BY_MANAGER') friendlyStatus = '✅ APPROVED & DISBURSED';",
+									"    else if (appStatus === 'REJECTED_BY_MANAGER') friendlyStatus = '❌ REJECTED BY MANAGER';",
+									"    else if (appStatus === 'APPROVED_BY_ANALYST') friendlyStatus = '⏳ AWAITING MANAGER APPROVAL';",
+									"    else if (appStatus === 'REJECTED_BY_ANALYST') friendlyStatus = '❌ REJECTED BY ANALYST';",
+									"    else if (appStatus === 'AUTO-REJECTED' || appStatus === 'FAIL') friendlyStatus = '❌ AUTO-REJECTED';",
+									"    ",
+									"    console.log('>>> Final Status: ' + friendlyStatus);",
+									"    ",
+									"    if (app.riskResult) {",
+									"        console.log('');",
+									"        console.log('Risk Decision: ' + (app.riskResult.systemDecision || 'N/A'));",
+									"        console.log('Notes: ' + (app.riskResult.notes || 'N/A'));",
+									"    }",
+									"    ",
+									"    pm.test('Final status retrieved', function() {",
+									"        pm.expect(pm.response.code).to.eql(200);",
+									"    });",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "username",
+									"value": "cpuser",
+									"type": "string"
+								},
+								{
+									"key": "password",
+									"value": "{{password}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baw_base_url}}/process/{{piid}}?parts=all",
+							"host": ["{{baw_base_url}}"],
+							"path": ["process", "{{piid}}"],
+							"query": [
+								{
+									"key": "parts",
+									"value": "all"
+								}
+							]
+						},
+						"description": "Nasabah mengecek status akhir aplikasi pinjaman setelah seluruh workflow selesai.\n\nExpected status jika semua APPROVE:\n- Process State: STATE_FINISHED\n- Application Status: APPROVED_BY_MANAGER\n- Friendly: ✅ APPROVED & DISBURSED"
+					}
+				}
+			],
+			"description": "Nasabah mengecek status akhir setelah seluruh workflow dijalankan."
+		}
+	],
+	"protocolProfileBehavior": {}
+}
